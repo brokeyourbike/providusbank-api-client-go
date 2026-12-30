@@ -17,7 +17,7 @@ func (t *Time) UnmarshalJSON(b []byte) error {
 	}
 
 	s := strings.Trim(string(b), `"`)
-	if s == "" {
+	if s == "" || s == "null" {
 		return nil
 	}
 
@@ -25,6 +25,7 @@ func (t *Time) UnmarshalJSON(b []byte) error {
 		"1/02/2006 3:04:05 PM",
 		"2006-01-02 15:04:05",
 		"2006-01-02T15:04:05.999-0700",
+		"2006-01-02T15:04:05.999Z07:00",
 		"02-Jan-06",
 	}
 

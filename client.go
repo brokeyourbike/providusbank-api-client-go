@@ -1,6 +1,7 @@
 package providusbank
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -56,15 +57,20 @@ func (c *client) do(ctx context.Context, req *request) error {
 		}).Debug("providusbank.client -> response")
 	}
 
-	if resp.StatusCode >= 500 {
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		var errResponse ErrResponse
-		if err := json.Unmarshal(b, &errResponse); err != nil {
-			return fmt.Errorf("cannot decode err response: %w", err)
+		if err := json.Unmarshal(b, &errResponse); err == nil && (errResponse.Status != 0 || errResponse.Err != "" || errResponse.Message != "") {
+			return errResponse
 		}
-		return errResponse
+
+		return UnexpectedResponse{Status: resp.StatusCode, Body: string(b)}
 	}
 
 	if req.decodeTo != nil {
+		if len(bytes.TrimSpace(b)) == 0 {
+			return UnexpectedResponse{Status: resp.StatusCode, Body: string(b)}
+		}
+
 		if err := json.Unmarshal(b, req.decodeTo); err != nil {
 			return fmt.Errorf("failed to decode response: %w", err)
 		}

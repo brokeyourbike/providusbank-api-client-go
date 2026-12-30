@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/brokeyourbike/providusbank-api-client-go"
@@ -125,6 +127,101 @@ func TestGetTransactionStatus_Success(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "2.50", got.Amount)
+}
+
+func TestGetTransactionStatus_UnexpectedResponse(t *testing.T) {
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+	}{
+		{
+			name:       "200 empty body",
+			statusCode: http.StatusOK,
+			body:       "",
+		},
+		{
+			name:       "200 whitespace body",
+			statusCode: http.StatusOK,
+			body:       "   \n\t ",
+		},
+		{
+			name:       "204 no content",
+			statusCode: http.StatusNoContent,
+			body:       "",
+		},
+		{
+			name:       "400 empty body",
+			statusCode: http.StatusBadRequest,
+			body:       "",
+		},
+		{
+			name:       "404 non-ErrResponse JSON",
+			statusCode: http.StatusNotFound,
+			body:       `{"Message":"No HTTP resource was found"}`,
+		},
+		{
+			name:       "500 empty body",
+			statusCode: http.StatusInternalServerError,
+			body:       "",
+		},
+		{
+			name:       "502 HTML body",
+			statusCode: http.StatusBadGateway,
+			body:       "<html><body>502 Bad Gateway</body></html>",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			mockHttpClient := providusbank.NewMockHttpClient(t)
+			client := providusbank.NewTransferClient("baseurl", "username", "password", providusbank.WithHTTPClient(mockHttpClient))
+
+			resp := &http.Response{StatusCode: tc.statusCode, Body: io.NopCloser(strings.NewReader(tc.body))}
+			mockHttpClient.On("Do", mock.AnythingOfType("*http.Request")).Return(resp, nil).Once()
+
+			_, err := client.GetTransactionStatus(context.TODO(), "ab003ed9")
+			require.Error(t, err)
+
+			var unexpected providusbank.UnexpectedResponse
+			require.True(t, errors.As(err, &unexpected))
+			assert.Equal(t, tc.statusCode, unexpected.Status)
+			assert.Equal(t, tc.body, unexpected.Body)
+		})
+	}
+}
+
+func TestGetTransactionStatus_ErrResponseWithOffsetColon(t *testing.T) {
+	mockHttpClient := providusbank.NewMockHttpClient(t)
+	client := providusbank.NewTransferClient("baseurl", "username", "password", providusbank.WithHTTPClient(mockHttpClient))
+
+	body := `{"timestamp":"2026-11-29T10:48:41.052+00:00","status":500,"error":"Internal Server Error","message":"java.lang.NullPointerException","path":"/postingrest/GetNIPTransactionStatus"}`
+	resp := &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader(body))}
+	mockHttpClient.On("Do", mock.AnythingOfType("*http.Request")).Return(resp, nil).Once()
+
+	_, err := client.GetTransactionStatus(context.TODO(), "ab003ed9")
+	require.Error(t, err)
+
+	var errResp providusbank.ErrResponse
+	require.True(t, errors.As(err, &errResp))
+	assert.Equal(t, http.StatusInternalServerError, errResp.Status)
+	assert.Equal(t, "Internal Server Error", errResp.Err)
+	assert.Equal(t, "java.lang.NullPointerException", errResp.Message)
+	assert.False(t, errResp.Timestamp.IsZero())
+}
+
+func TestGetTransactionStatus_InvalidJSON200(t *testing.T) {
+	mockHttpClient := providusbank.NewMockHttpClient(t)
+	client := providusbank.NewTransferClient("baseurl", "username", "password", providusbank.WithHTTPClient(mockHttpClient))
+
+	resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{"))}
+	mockHttpClient.On("Do", mock.AnythingOfType("*http.Request")).Return(resp, nil).Once()
+
+	_, err := client.GetTransactionStatus(context.TODO(), "ab003ed9")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to decode response")
 }
 
 func TestGetNIPTransactionStatus_RequestErr(t *testing.T) {
