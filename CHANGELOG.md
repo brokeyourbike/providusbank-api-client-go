@@ -1,5 +1,12 @@
 # Changelog
 
+### [0.5.1](https://www.github.com/brokeyourbike/providusbank-api-client-go/compare/v0.5.0...v0.5.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* handle non-2xx responses, empty bodies, and RFC3339 timestamps ([06438ae](https://www.github.com/brokeyourbike/providusbank-api-client-go/commit/06438ae889a2c6e530c1536e8d3ce9596d4f0ce6))
+
 ## [0.5.0](https://www.github.com/brokeyourbike/providusbank-api-client-go/compare/v0.4.2...v0.5.0) (2025-10-31)
 
 
