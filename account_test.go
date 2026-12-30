@@ -254,3 +254,31 @@ func TestRepushTransaction_Fail(t *testing.T) {
 
 	assert.False(t, got.Success)
 }
+
+func TestRepushTransaction_Success(t *testing.T) {
+	mockHttpClient := providusbank.NewMockHttpClient(t)
+	client := providusbank.NewAccountClient("https://example.test", "token", "secret", providusbank.WithHTTPClient(mockHttpClient))
+
+	resp := &http.Response{
+		StatusCode: http.StatusOK,
+		Body: io.NopCloser(bytes.NewBufferString(`{
+			"requestSuccessful": true, "responseCode": "00", "responseMessage": "Success",
+			"account_number": "0000123456", "account_name": "Test account", "initiationTranRef": "ref-123"
+		}`)),
+	}
+	mockHttpClient.On("Do", mock.AnythingOfType("*http.Request")).Run(func(args mock.Arguments) {
+		req := args.Get(0).(*http.Request)
+		assert.Equal(t, http.MethodPost, req.Method)
+		assert.Equal(t, "/api/PiP_RepushTransaction_SettlementId", req.URL.Path)
+		body, err := io.ReadAll(req.Body)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"session_id":"session-1","settlement_id":"settlement-2"}`, string(body))
+	}).Return(resp, nil).Once()
+
+	got, err := client.RepushTransaction(context.Background(), "session-1", "settlement-2")
+	require.NoError(t, err)
+	assert.Equal(t, providusbank.RepushTransactionResponse{
+		Success: true, ResponseCode: "00", ResponseMessage: "Success",
+		AccountNumber: "0000123456", AccountName: "Test account", InitiationReference: "ref-123",
+	}, got)
+}
